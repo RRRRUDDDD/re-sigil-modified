@@ -1802,10 +1802,17 @@ void OPFResource::SetNavResource(HTMLResource * nav_resource)
         int pos = p.m_hrefpos.value(href, -1);
         if ((pos >= 0) && (pos < p.m_manifest.count())) {
             ManifestEntry me = p.m_manifest.at(pos);
-            me.m_atts["properties"] = QString("nav");
+            QString existing_props = me.m_atts.value("properties", "").trimmed();
+            QRegularExpression nav_token_re("(?:^|\\s)nav(?:\\s|$)");
+            if (nav_token_re.match(existing_props).hasMatch()) {
+                return;
+            }
+            me.m_atts["properties"] = existing_props.isEmpty()
+                ? QString("nav")
+                : (existing_props + QString(" nav"));
             p.m_manifest.replace(pos, me);
+            UpdateText(p);
         }
-        UpdateText(p);
     }
 }
 

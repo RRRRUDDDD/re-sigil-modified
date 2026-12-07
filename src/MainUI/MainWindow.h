@@ -862,6 +862,8 @@ private:
      */
     void PlatformSpecificTweaks();
 
+    bool GenerateNCXFromNavInternal(bool update_guide);
+
     /**
      * Tweak default UI fonts based on the OS platform.
      */

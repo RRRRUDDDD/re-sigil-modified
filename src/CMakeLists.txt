@@ -240,6 +240,17 @@ set( WIDGET_FILES
     Widgets/TVLineNumberArea.h
     )
 
+set( FONT_PREVIEW_FILES
+    FontPreview/FontPreviewLanguage.cpp
+    FontPreview/FontPreviewLanguage.h
+    FontPreview/FontPreviewSamples.cpp
+    FontPreview/FontPreviewSamples.h
+    FontPreview/FontGlyphCoverage.cpp
+    FontPreview/FontGlyphCoverage.h
+    FontPreview/FontPreviewHtml.cpp
+    FontPreview/FontPreviewHtml.h
+    )
+
 set( EXPORTER_FILES
     Exporters/ExportEPUB.cpp
     Exporters/ExportEPUB.h

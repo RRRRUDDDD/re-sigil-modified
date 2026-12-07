@@ -1,7 +1,9 @@
 
 #include <QRegExp>
+#include <QRegularExpression>
 
 #include "BookManipulation/EpubVersionConv.h"
+#include "Misc/Utility.h"
 #include "ResourceObjects/OPFResource.h"
 #include "ResourceObjects/HTMLResource.h"
 #include "ResourceObjects/NCXResource.h"
@@ -18,8 +20,14 @@ EpubVersionConv::EpubVersionConv(QSharedPointer<Book> book) :
 	OPFParser p;
 	p.parse(opf->GetText());
 	foreach(ManifestEntry entry, p.m_manifest) {
-		QString opf_href = entry.m_href;
-		opfhref_to_id[opf_href] = entry.m_id;
+		if (!all_ids.contains(entry.m_id)) {
+			all_ids.append(entry.m_id);
+		}
+	}
+	foreach(HTMLResource *res, m_Book->GetHTMLResources()) {
+		if (res && !all_ids.contains(res->Filename())) {
+			all_ids.append(res->Filename());
+		}
 	}
 }
 // destructor
@@ -104,40 +112,13 @@ void EpubVersionConv::convert_xhtml_to3() {
 			if (ti.tname == "meta" && ti.ttype != "end") {
 				QString tagstring = text.mid(ti.pos, ti.len);
 				OpenTagInfo opentaginfo = parseAttribute(tagstring);
-				QString mname = opentaginfo.atts.value("name", ""),
-						mcontent = opentaginfo.atts.value("content", "");
-				if (QStringList({ "layout", "orientation", "page-spread", "viewport" }).contains(mname) && mcontent != "") {
-					QString opf_href = res->GetRelativePathFromResource(m_Book->GetConstOPF());
-					QString mid = "";
-					if (opfhref_to_id.contains(opf_href)) mid = opfhref_to_id[opf_href];
-					if (mid != "") {
-						extra_spine_props[mid][mname] = mcontent;
-					}
-				}
-				else if (mcontent.contains("charset")) {
+				QString mcontent = opentaginfo.atts.value("content", "");
+				if (mcontent.contains("charset")) {
 					new_text += text.mid(offset, ti.pos - offset);
 					new_text += "<meta charset=\"utf-8\"/>";
 					offset = ti.pos + ti.len;
 				}
 				continue;
-			}
-			if (QStringList({ "svg", "svg:svg", "script", "math", "m:math","epub:switch" }).contains(ti.tname) && ti.ttype=="begin") {
-				QString opf_href = res->GetRelativePathFromResource(m_Book->GetConstOPF());
-				QString mid = "";
-				if (opfhref_to_id.contains(opf_href)) mid = opfhref_to_id[opf_href];
-				if (mid == "") continue;
-				if (ti.tname == "svg" || ti.tname == "svg:svg") {
-					if (!extra_manifest_props[mid].contains("svg")) extra_manifest_props[mid].append("svg");
-				}
-				else if (ti.tname == "script") {
-					if (!extra_manifest_props[mid].contains("scripted")) extra_manifest_props[mid].append("scripted");
-				}
-				else if (ti.tname == "math" || ti.tname == "m:math") {
-					if (!extra_manifest_props[mid].contains("mathml")) extra_manifest_props[mid].append("mathml");
-				}
-				else if (ti.tname == "epub:switch") {
-					if (!extra_manifest_props[mid].contains("switch")) extra_manifest_props[mid].append("switch");
-				}
 			}
 		}
 		new_text += text.mid(offset);
@@ -145,224 +126,97 @@ void EpubVersionConv::convert_xhtml_to3() {
 	}
 }
 
-void EpubVersionConv::convert_opf_to3() {
+void EpubVersionConv::update_opf_version(const QString &target_version) {
+	OPFResource *opf = m_Book->GetOPF();
+	QString opf_text = opf->GetText();
+	QString new_text = opf_text;
 
-	OPFParser p;
-	p.parse(m_Book->GetOPF()->GetText());
-	//-----------package---------------
-	QString bookid = p.m_package.m_uniqueid;
-	// clear m_atts
-	p.m_package.m_atts = TagAtts();
-	// fill the package node's attributes
-	p.m_package.m_version = "3.0";
-	p.m_package.m_uniqueid = bookid;
-	p.m_package.m_atts["xmlns"] = "http://www.idpf.org/2007/opf";
-	p.m_package.m_atts["prefix"] = "rendition: http://www.idpf.org/vocab/rendition/#";
-	//-----------metadata--------------
-	// meta node's namespace
-	p.m_metans.m_atts = TagAtts();
-	p.m_metans.m_atts["xmlns:dc"] = "http://purl.org/dc/elements/1.1/";
-	p.m_metans.m_atts["xmlns:opf"] = "http://www.idpf.org/2007/opf";
-	p.m_metans.m_atts["xmlns:dcterms"] = "http://purl.org/dc/terms/";
-
-	// edit meta elements
-	int i = -1;
-	TagAtts attr;
-	foreach(MetaEntry entry, p.m_metadata) {
-		++i;
-		// meta
-		if (entry.m_name == "meta") {
-			attr = entry.m_atts;
-			if (attr.contains("name")) {
-				// pre handle
-				if (attr["name"] == "calibre:series") {
-					series = attr.value("content", "");
-					p.m_metadata.removeAt(i);	--i;
-					continue;
-				}
-				if (attr["name"] == "calibre:series_index") {
-					series_index = entry.m_atts.value("content", "");
-					p.m_metadata.removeAt(i);	--i;
-					continue;
-				}
-				if (attr["name"] == "calibre:title_sort") {
-					title_sort = attr.value("content", "");
-					p.m_metadata.removeAt(i);	--i;
-					continue;
-				}
-				p.m_metadata.replace(i, epub3_map_meta(entry));
-			}
-		}
-		// dc:
-		if (entry.m_name.startsWith("dc:")) {
-			if (entry.m_name == "dc:language") {
-				lang = entry.m_content;
-			}
-			MetaEntry new_entry = epub3_map_dc(entry);
-			if (new_entry.m_name == "dc:creator" || new_entry.m_name == "dc:contributor") {
-				QString role = "", fileas = "";
-				if (new_entry.m_atts.contains("opf:role")) {
-					role = new_entry.m_atts.value("opf:role", "");
-					new_entry.m_atts.remove("opf:role");
-				}
-				if (new_entry.m_atts.contains("opf:file-as")) {
-					fileas = new_entry.m_atts.value("opf:file-as", "");
-					new_entry.m_atts.remove("opf:file-as");
-				}
-				p.m_metadata.replace(i, new_entry);
-				if (role != "") { 
-					++i;
-					attr = TagAtts();
-					attr["refines"] = "#" + new_entry.m_atts["id"];
-					attr["property"] = "role";
-					attr["scheme"] = "marc:relators";
-					p.m_metadata.append(MetaEntry("meta", role, attr));
-					p.m_metadata.move(p.m_metadata.size()-1, i);
-				}
-				if (fileas != "") {
-					++i;
-					attr = TagAtts();
-					attr["refines"] = "#" + new_entry.m_atts["id"];
-					attr["property"] = "file-as";
-					p.m_metadata.append(MetaEntry("meta", fileas, attr));
-					p.m_metadata.move(p.m_metadata.size() - 1, i);
-				}
-				continue;
-			}
-			if (new_entry.m_name == "dc:title") {
-				if (title_count == 1) {
-					attr = TagAtts();
-					title_id = new_entry.m_atts["id"];
-					attr["refines"] = "#" % title_id;
-					attr["property"] = "title-type";
-					p.m_metadata.append(MetaEntry("meta", "main", attr));
-					p.m_metadata.move(p.m_metadata.size() - 1, i+1);
-					p.m_metadata.replace(i, new_entry); ++i;
-					continue;
-				}
-			}
-
-			if (new_entry.m_name == "") {
-				p.m_metadata.removeAt(i);	--i;
-			}
-			else {
-				p.m_metadata.replace(i, new_entry);
-			}
-		} 
+	QRegularExpression pkgversion_re(
+		"<\\s*(?:[a-zA-Z0-9_-]+:)?package\\b[^>]*?\\s+version\\s*=\\s*([\"'])([^\"']*)\\1",
+		QRegularExpression::CaseInsensitiveOption
+	);
+	QRegularExpressionMatch match = pkgversion_re.match(new_text);
+	if (match.hasMatch()) {
+		new_text.replace(match.capturedStart(2), match.capturedLength(2), target_version);
 	}
-	// metadata egodic end
-
-	if (series != "") {
-		QString series_id = valid_id("series");
-		attr = TagAtts();
-		attr["id"] = series_id;
-		attr["property"] = "belongs-to-collection";
-		p.m_metadata.append(MetaEntry("meta", series, attr));
-		attr = TagAtts();
-		attr["refines"] = "#" + series_id;
-		attr["property"] = "collection-type";
-		p.m_metadata.append(MetaEntry("meta", "series", attr));
-
-		if (series_index != "") {
-			attr = TagAtts();
-			attr["refines"] = "#" + series_id;
-			attr["property"] = "group-position";
-			p.m_metadata.append(MetaEntry("meta", series_index, attr));
-		}
-	}
-	attr = TagAtts();
-	attr["property"] = "dcterms:modified";
-	p.m_metadata.append(MetaEntry("meta",getDatetime(), attr));
-
-	// metadata end
-
-	/* Here omitted the handling of Media Overlays properties. */
-
-	// manifest start
-	i = -1;
-	foreach(ManifestEntry entry, p.m_manifest) {
-		++i;
-		QString id = entry.m_id;
-		QString mtype = entry.m_mtype;
-		ManifestEntry new_entry = entry;
-		if (mtype == "application/x-font-ttf" || mtype == "application/x-font-opentype") {
-			new_entry.m_mtype = "application/vnd.ms-opentype";
-		}
-		else if (mtype == "application/x-dtbncx+xml") {
-			has_ncx = id;
-		}
-		else if (mtype == "application/oebs-page-map+xml") {
-			has_pmap = id;
-		}
-		if (id == cover_id) {
-			QString cp = entry.m_atts.value("properties", "");
-			if (cp == "") {
-				new_entry.m_atts["properties"] = "cover-image";
-			}
-			else {
-				new_entry.m_atts["properties"] = cp + " cover-image";
-			}
-		}
-		if (extra_manifest_props.keys().contains(id)) {
-			QString interval = " ";
-			if (new_entry.m_atts["properties"] == "") {
-				new_entry.m_atts["properties"] = "";
-				interval = "";
-			}
-			QString ex_props = extra_manifest_props[id].join(" ");
-			new_entry.m_atts["properties"] += interval + ex_props;
-		}
-		p.m_manifest.replace(i, new_entry);
+	else {
+		OPFParser p;
+		p.parse(opf_text);
+		p.m_package.m_version = target_version;
+		new_text = p.convert_to_xml();
 	}
 
-	// handle spine
-	attr = TagAtts();
-	if (has_ncx != "") attr["toc"] = has_ncx;
-	if (ppd == "") ppd = p.m_spineattr.m_atts.value("page-progression-direction", "");
-	if (ppd != "") attr["page-progression-direction"] = ppd;
-	if (has_pmap != "") attr["page-map"] = has_pmap;
-	p.m_spineattr.m_atts = attr;
-	// handle spine itemref
-	i = -1;
-	foreach(SpineEntry entry, p.m_spine) {
-		++i;
-		QString idref = entry.m_idref;
-		QString props = entry.m_atts.value("properties", "");
-		SpineEntry new_entry = entry;
-		if (extra_spine_props.keys().contains(idref)) {
-			QString interval = " ";
-			if (props == "") interval = "";
-			foreach(QString key, extra_spine_props[idref].keys()) {
-				props += interval + key + "-" + extra_spine_props[idref][key];
-				interval = " ";
-			}
-			new_entry.m_atts["properties"] = props;
-			p.m_spine.replace(i, new_entry);
-		}
-	}
-
-	// handle guide
-	foreach(GuideEntry entry, p.m_guide) {
-		guide_res.append(entry);
-		if (entry.m_type == "toc") {
-			has_html_toc = true;
-		}
-	}
-	p.m_guide.clear();
-
-	OPFResource * opf = m_Book->GetOPF();
-	opf->SetEpubVersion("3.0");
-	QString new_text = p.convert_to_xml();
-	//opf->p.parse(new_text);
+	opf->SetEpubVersion(target_version);
 	opf->SetText(new_text);
+
+	foreach(Resource *res, m_Book->GetFolderKeeper()->GetResourceList()) {
+		if (res) {
+			res->SetEpubVersion(target_version);
+		}
+	}
+}
+
+HTMLResource *EpubVersionConv::find_existing_nav_resource() {
+	OPFResource *opf = m_Book->GetOPF();
+	OPFParser p;
+	p.parse(opf->GetText());
+	QRegularExpression nav_token_re("(?:^|\\s)nav(?:\\s|$)");
+
+	QHash<QString, HTMLResource *> href_to_html;
+	foreach(HTMLResource *html_res, m_Book->GetHTMLResources()) {
+		if (html_res) {
+			QString href = Utility::URLEncodePath(opf->GetRelativePathToResource(html_res));
+			href_to_html[href] = html_res;
+		}
+	}
+
+	foreach(const ManifestEntry &entry, p.m_manifest) {
+		QString props = entry.m_atts.value("properties", "");
+		if (nav_token_re.match(props).hasMatch()) {
+			if (href_to_html.contains(entry.m_href)) {
+				return href_to_html.value(entry.m_href);
+			}
+			QString decoded_href = Utility::URLDecodePath(entry.m_href);
+			QString encoded_href = Utility::URLEncodePath(decoded_href);
+			if (href_to_html.contains(encoded_href)) {
+				return href_to_html.value(encoded_href);
+			}
+		}
+	}
+	return nullptr;
+}
+
+void EpubVersionConv::convert_opf_to3() {
+	update_opf_version("3.0");
 }
 
 void EpubVersionConv::build_nav() {
+	OPFResource *opf = m_Book->GetOPF();
+	if (opf->GetNavResource()) {
+		return;
+	}
+	if (HTMLResource *existing_nav = find_existing_nav_resource()) {
+		opf->SetNavResource(existing_nav);
+		return;
+	}
+
+	// Collect guide entries read-only (do not strip <guide> from OPF)
+	guide_res.clear();
+	{
+		OPFParser p;
+		p.parse(opf->GetText());
+		foreach(const GuideEntry &entry, p.m_guide) {
+			guide_res.append(entry);
+		}
+	}
+
 	NCXResource * ncx = m_Book->GetNCX();
-	QString ncx_text = ncx->GetText();
-	parse_ncx(ncx_text);
+	if (ncx) {
+		QString ncx_text = ncx->GetText();
+		parse_ncx(ncx_text);
+	}
 	QString indent(2, ' '), indent2(4, ' '), indent3(6, ' ');
-	QString lang = m_Book->GetOPF()->GetPrimaryBookLanguage();
+	QString lang = opf->GetPrimaryBookLanguage();
 	QString new_text = "";
 	new_text += "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
 	new_text += "<!DOCTYPE html>\n";
@@ -371,7 +225,10 @@ void EpubVersionConv::build_nav() {
 	new_text += "<head>\n";
 	new_text += indent % "<meta charset=\"utf-8\"/>\n";
 	new_text += indent % "<title>Navigation</title>\n";
-	new_text += indent % "<link href=\"../Styles/sgc-nav.css\" type=\"text/css\" rel=\"stylesheet\"/>\n";
+	new_text += indent % "<style type=\"text/css\">\n";
+	new_text += indent2 % "nav#landmarks, nav#page-list { display:none; }\n";
+	new_text += indent2 % "ol { list-style-type: none; }\n";
+	new_text += indent % "</style>\n";
 	new_text += "</head>\n\n";
 	new_text += "<body epub:type=\"frontmatter\">\n";
 	// start with the toc
@@ -379,47 +236,59 @@ void EpubVersionConv::build_nav() {
 	new_text += indent2 % QString("<h1>%1</h1>\n").arg(doctitle);
 	new_text += indent2 % "<ol>\n";
 
-	int curlvl = 1;
-	bool initial = true;
-	foreach(NavPointInfo ni, toclist) {
-		QString href = ni.bookhref.mid(11);
-		if (ni.lvl > curlvl) {
-			while (ni.lvl > curlvl) {
-				QString indent_ = indent2 + QString(4 * curlvl, ' ');
-				new_text += indent_ % "<ol>\n";
-				new_text += indent_ % indent % "<li>\n";
-				new_text += indent_ % indent2 % QString("<a href=\"%1\">%2</a>\n").arg(href, ni.navlabel);
-				curlvl += 1;
-			}
+	if (toclist.isEmpty()) {
+		QList<HTMLResource *> html_resources = m_Book->GetHTMLResources();
+		if (!html_resources.isEmpty()) {
+			QString first_href = Utility::URLEncodePath(html_resources.first()->Filename());
+			new_text += indent2 + indent + "<li>\n";
+			new_text += indent2 + indent2 + QString("<a href=\"%1\">Start</a>\n").arg(first_href);
+			new_text += indent2 + indent + "</li>\n";
 		}
-		else if (ni.lvl < curlvl) {
-			while (ni.lvl < curlvl) {
+		new_text += indent2 + "</ol>\n";
+	}
+	else {
+		int curlvl = 1;
+		bool initial = true;
+		foreach(NavPointInfo ni, toclist) {
+			QString href = ni.bookhref.mid(11);
+			if (ni.lvl > curlvl) {
+				while (ni.lvl > curlvl) {
+					QString indent_ = indent2 + QString(4 * curlvl, ' ');
+					new_text += indent_ % "<ol>\n";
+					new_text += indent_ % indent % "<li>\n";
+					new_text += indent_ % indent2 % QString("<a href=\"%1\">%2</a>\n").arg(href, ni.navlabel);
+					curlvl += 1;
+				}
+			}
+			else if (ni.lvl < curlvl) {
+				while (ni.lvl < curlvl) {
+					QString indent_ = indent2 + QString(4 * (curlvl - 1), ' ');
+					new_text += indent_ + indent + "</li>\n";
+					new_text += indent_ + "</ol>\n";
+					curlvl -= 1;
+				}
 				QString indent_ = indent2 + QString(4 * (curlvl - 1), ' ');
 				new_text += indent_ + indent + "</li>\n";
-				new_text += indent_ + "</ol>\n";
-				curlvl -= 1;
+				new_text += indent_ + indent + "<li>\n";
+				new_text += indent_ + indent2 + QString("<a href=\"%1\">%2</a>\n").arg(href, ni.navlabel);
 			}
+			else {
+				QString indent_ = indent2 + QString(4 * (ni.lvl - 1), ' ');
+				if (!initial) {
+					new_text += indent_ + indent + "</li>\n";
+				}
+				new_text += indent_ + indent + "<li>\n";
+				new_text += indent_ + indent2 + QString("<a href=\"%1\">%2</a>\n").arg(href, ni.navlabel);
+			}
+			initial = false;
+			curlvl = ni.lvl;
+		}
+		while (curlvl > 0) {
 			QString indent_ = indent2 + QString(4 * (curlvl - 1), ' ');
 			new_text += indent_ + indent + "</li>\n";
-			new_text += indent_ + indent + "<li>\n";
-			new_text += indent_ + indent2 + QString("<a href=\"%1\">%2</a>\n").arg(href, ni.navlabel);
+			new_text += indent_ + "</ol>\n";
+			curlvl -= 1;
 		}
-		else {
-			QString indent_ = indent2 + QString(4 * (ni.lvl - 1), ' ');
-			if (!initial) {
-				new_text += indent_ + indent + "</li>\n";
-			}
-			new_text += indent_ + indent + "<li>\n";
-			new_text += indent_ + indent2 + QString("<a href=\"%1\">%2</a>\n").arg(href, ni.navlabel);
-		}
-		initial = false;
-		curlvl = ni.lvl;
-	}
-	while (curlvl > 0) {
-		QString indent_ = indent2 + QString(4 * (curlvl - 1), ' ');
-		new_text += indent_ + indent + "</li>\n";
-		new_text += indent_ + "</ol>\n";
-		curlvl -= 1;
 	}
 	new_text += indent % "</nav>\n";
 
@@ -458,19 +327,26 @@ void EpubVersionConv::build_nav() {
 	new_text += "</html>\n";
 	new_text = format_nav_text(new_text);
 
-	// add new nav file;
+	// add new nav file without generating an extra sgc-nav.css stylesheet;
 	QString navdir = "OEBPS/Text",
-		first_textdir = "OEBPS/Text",
 		navfile = valid_id("nav.xhtml");
 
 	bool is_update_opf = true;
-	HTMLResource * nav_resource = m_Book->CreateEmptyNavFile(is_update_opf, navdir, navfile, first_textdir);
+	Resource * resource = m_Book->GetFolderKeeper()->AddContentFromQByteArray(
+		new_text.toUtf8(),
+		navfile,
+		is_update_opf,
+		"application/xhtml+xml",
+		navdir
+	);
+	HTMLResource * nav_resource = qobject_cast<HTMLResource *>(resource);
+	if (!nav_resource) {
+		return;
+	}
 	nav_resource->SetText(new_text);
-	m_Book->GetOPF()->SetNavResource(nav_resource);
-	m_Book->GetOPF()->SetItemRefLinear(nav_resource, false);
-	m_Book->GetOPF()->UpdateNCXOnSpine(navfile);
-	FolderKeeper *folder = m_Book->GetFolderKeeper();
-
+	nav_resource->SaveToDisk();
+	opf->SetNavResource(nav_resource);
+	opf->SetItemRefLinear(nav_resource, false);
 }
 
 void EpubVersionConv::parse_ncx(QString ncx_text) {
@@ -533,143 +409,6 @@ void EpubVersionConv::parse_ncx(QString ncx_text) {
 	}
 }
 
-MetaEntry EpubVersionConv::epub3_map_meta(MetaEntry entry) {
-	// map meta
-	TagAtts attr = entry.m_atts;
-	if (attr.contains("id")) attr.remove("id");
-
-	QString aname = attr.value("name", "");
-	QString acont = attr.value("content", "");
-	MetaEntry new_entry;
-
-	if (aname == "cover") {
-		cover_id = attr.value("content", "");
-	}
-	if (aname == "page-progression-direction") {
-		ppd = attr.value("content", "");
-	}
-
-	new_entry.m_name = entry.m_name;
-	if (aname.startsWith("rendition:")) {
-		attr["name"] = aname.right(attr["name"].size() - 10);
-	}
-	if (aname == "orientation" || aname == "layout" || aname == "spread") {
-		new_entry.m_atts["property"] = "rendition:" + aname;
-		new_entry.m_content = acont;
-		return new_entry;
-	}
-	if (aname == "fixed-layout") {
-		acont = acont.toLower();
-		acont = acont == "true" ? "pre-paginated" : "reflowable";
-		new_entry.m_atts["property"] = "rendition:layout";
-		new_entry.m_content = acont;
-		return new_entry;
-	}
-	if (aname == "orientation-lock") {
-		acont = acont.toLower();
-		if (acont != "portrait" || acont != "landscape") acont = "auto";
-		new_entry.m_atts["property"] = "rendition:orientation";
-		new_entry.m_content = acont;
-		return new_entry;
-	}
-	entry.m_content = "";
-	return entry;
-}
-
-
-MetaEntry EpubVersionConv::epub3_map_dc(MetaEntry entry) {
-
-	if (entry.m_content.isEmpty()) {
-		return MetaEntry();
-	}
-
-	MetaEntry new_entry;
-	new_entry.m_name = entry.m_name;
-	if (entry.m_name == "dc:title") {
-		title_count += 1;
-		QString id = valid_id("title" % QString::number(title_count));
-		all_ids.append(id);
-		new_entry.m_atts["id"] = id;
-		new_entry.m_content = entry.m_content;
-		return new_entry;
-	}
-	if (entry.m_name == "dc:type") {
-		if (_epub3_allowed_dctypes.contains(entry.m_content)) {
-			new_entry.m_content = entry.m_content;
-			return new_entry;
-		}
-		else {
-			return MetaEntry();
-		}
-	}
-	if (entry.m_name == "dc:date") {
-		if (entry.m_atts.size() > 0 && (entry.m_atts.contains("opf:event") || entry.m_atts.contains("event"))) {
-			QString event_type = entry.m_atts.value("opf:event", "");
-			if (event_type == "") {
-				event_type = entry.m_atts.value("event", "");
-			}
-			if (event_type == "modification") {
-				return MetaEntry();
-			}
-			else if (event_type == "creation") {
-				new_entry.m_name = "meta";
-				new_entry.m_atts["property"] = "dcterms:created";
-				new_entry.m_content = entry.m_content;
-				return new_entry;
-			}
-			else if (event_type == "publication" || event_type == "issued") {
-				new_entry.m_content = entry.m_content;
-				return new_entry;
-			}
-		}
-		else {
-			return MetaEntry();
-		}
-	}
-	if (entry.m_name == "dc:creator" || entry.m_name == "dc:contributor") {
-		QString id;
-		if (entry.m_name == "dc:creator") {
-			creator_count += 1;
-			id = "create" % QString::number(creator_count);
-		}
-		else {
-			contributor_count += 1;
-			id = "contrib" % QString::number(contributor_count);
-		}
-		id = valid_id(id);
-		all_ids.append(id);
-		new_entry.m_atts = entry.m_atts;
-		new_entry.m_atts["id"] = id;
-		new_entry.m_content = entry.m_content;
-		return new_entry;
-	}
-	if (entry.m_name == "dc:identifier") {
-		new_entry = entry;
-		if (entry.m_atts.contains("id")) {
-			all_ids.append(new_entry.m_atts["id"]);
-		}
-		if (entry.m_atts.contains("opf:scheme")) {
-			QString scheme = entry.m_atts["opf:scheme"].toLower();
-			new_entry.m_atts.remove("opf:scheme");
-			if (!entry.m_content.startsWith("urn:")) {
-				new_entry.m_content = "urn:" + scheme + ":" + entry.m_content;
-			}
-		}
-		return new_entry;
-	}
-
-	new_entry = entry;
-	if (entry.m_atts.contains("id")) {
-		new_entry.m_atts.remove("id");
-	}
-	foreach(QString key, entry.m_atts.keys()) {
-		if (key.startsWith("opf:")) {
-			new_entry.m_atts.remove(key);
-		}
-	}
-	return new_entry;
-}
-
 QString EpubVersionConv::format_nav_text(QString text) {
 	QString new_text = "";
 	new_text = RegExpSub("(<li[^>]*>)[ \\n\\t]*<a", "\\1<a", text);
@@ -711,170 +450,22 @@ void EpubVersionConv::convert_xhtml_to2() {
 	}
 }
 void EpubVersionConv::convert_opf_to2() {
-	
-	OPFParser p;
-	p.parse(m_Book->GetOPF()->GetText());
-	//-----------package---------------
-	QString bookid = p.m_package.m_uniqueid;
-	// clear m_atts
-	p.m_package.m_atts = TagAtts();
-	// fill the package node's attributes
-	p.m_package.m_version = "2.0";
-	p.m_package.m_uniqueid = bookid;
-	p.m_package.m_atts["xmlns"] = "http://www.idpf.org/2007/opf";
+	update_opf_version("2.0");
 
-	//-----------metadata--------------
-	// meta node's namespace
-	p.m_metans.m_atts = TagAtts();
-	p.m_metans.m_atts["xmlns:dc"] = "http://purl.org/dc/elements/1.1/";
-	p.m_metans.m_atts["xmlns:opf"] = "http://www.idpf.org/2007/opf";
-
-	// edit meta elements
-	int i = -1;
-	TagAtts attr;
-	MetaEntry belongs_to_collection;
-	MetaEntry cover_meta;
-	foreach(MetaEntry entry, p.m_metadata) {
-		++i;
-		// meta
-		if (entry.m_name == "meta") {
-			if (entry.m_atts.value("name", "") == "cover") {
-				cover_meta = entry;
-				continue;
-			}
-			if (entry.m_atts.contains("refines")) {
-				if (!entry.m_atts.value("refines", "").startsWith("#")) {
-					p.m_metadata.removeAt(i); --i;
-					continue;
-				}
-				QString dc_id = entry.m_atts["refines"].mid(1);
-				QString dc_property = entry.m_atts.value("property", "");
-				QString dc_text = entry.m_content;
-				
-				if (dc_property == "role") { meta_props_map[dc_id].role = dc_text; }
-				else if (dc_property == "file-as") { meta_props_map[dc_id].file_as = dc_text; }
-				else if (dc_property == "group-position") { 
-					meta_props_map[dc_id].group_position = dc_text; 
-				}
-				
-				p.m_metadata.removeAt(i); --i;
-				continue;
-			}
-			if (entry.m_atts.contains("property")) {
-				if (entry.m_atts["property"] == "dcterms:modified") {
-					TagAtts attr;
-					attr["opf:event"] = "modification";
-					p.m_metadata.replace(i, MetaEntry("dc:date", getDatetime(false), attr));
-					continue;
-				}
-				if (entry.m_atts["property"] == "belongs-to-collection") {
-					belongs_to_collection = entry;
-				}
-				p.m_metadata.removeAt(i); --i;
-				continue;
-			}
-		}
-		if (entry.m_name == "dc:identifier") {
-			QRegExp re("urn:([a-zA-Z]+):(.*)", Qt::CaseInsensitive);
-			int si = re.indexIn(entry.m_content);
-			if (si > -1) {
-				QString scheme = re.cap(1);
-				QString cont = re.cap(2);
-				entry.m_atts["opf:scheme"] = scheme.toUpper();
-				entry.m_content = cont;
-				p.m_metadata.replace(i, entry);
-			}
-		}
-		if (entry.m_name == "link") {
-			p.m_metadata.removeAt(i); --i;
-			continue;
-		}
-	}
-	// metadata egodic end
-	i = -1;
-	foreach(MetaEntry entry, p.m_metadata) {
-		++i;
-		if (entry.m_name.startsWith("dc:") && meta_props_map.keys().contains(entry.m_atts["id"])) {
-			QString dc_id = entry.m_atts["id"];
-			if (meta_props_map[dc_id].role != "") {
-				entry.m_atts["opf:role"] = meta_props_map[dc_id].role;
-				p.m_metadata.replace(i, entry);
-			}
-			if (meta_props_map[dc_id].file_as != ""){
-				if (entry.m_name == "dc:creator" || entry.m_name == "dc:contributor") {
-					entry.m_atts["opf:file-as"] = meta_props_map[dc_id].file_as;
-					p.m_metadata.replace(i, entry);
-				}
-				else if (entry.m_name == "dc:title") {
-					TagAtts attr;
-					attr["name"] = "calibre:title_sort";
-					attr["content"] = meta_props_map[dc_id].file_as;
-					p.m_metadata.append(MetaEntry("meta", "", attr));
-					p.m_metans.m_atts["xmlns:calibre"] = "http://calibre.kovidgoyal.net/2009/metadata";
-				}
-				
+	// Only ensure <spine toc="..."> is set when an NCX exists and spine lacks toc
+	NCXResource *ncx = m_Book->GetNCX();
+	if (ncx) {
+		OPFResource *opf = m_Book->GetOPF();
+		OPFParser p;
+		p.parse(opf->GetText());
+		if (p.m_spineattr.m_atts.value("toc", "").isEmpty()) {
+			QString ncx_href = Utility::URLEncodePath(opf->GetRelativePathToResource(ncx));
+			int pos = p.m_hrefpos.value(ncx_href, -1);
+			if (pos >= 0 && pos < p.m_manifest.count()) {
+				opf->UpdateNCXOnSpine(p.m_manifest.at(pos).m_id);
 			}
 		}
 	}
-	if (belongs_to_collection.m_name != "") {
-		QString id = belongs_to_collection.m_atts["id"];
-		if (meta_props_map[id].group_position != "") {
-			TagAtts attr;
-			attr["name"] = "calibre:series_index";
-			attr["content"] = meta_props_map[id].group_position;
-			p.m_metadata.append(MetaEntry("meta", "", attr));
-			attr["name"] = "calibre:series";
-			attr["content"] = belongs_to_collection.m_content;
-			p.m_metadata.append(MetaEntry("meta", "", attr));
-			p.m_metans.m_atts["xmlns:calibre"] = "http://calibre.kovidgoyal.net/2009/metadata";
-		}
-	}
-	// metadata end
-
-
-	// manifest start
-	i = -1;
-	foreach(ManifestEntry entry, p.m_manifest) {
-		++i;
-		all_ids.append(entry.m_id);
-		if (entry.m_atts.contains("properties")) {
-			QString prop = entry.m_atts["properties"];
-			if (prop == "cover-image" && cover_meta.m_name.isEmpty()) {
-				TagAtts attr;
-				attr["name"] = "cover";
-				attr["content"] = entry.m_id;
-				p.m_metadata.append(MetaEntry("meta", "", attr));
-			}
-			entry.m_atts.remove("properties");
-			p.m_manifest.replace(i, entry);
-		}
-		if (entry.m_mtype == "application/x-dtbncx+xml") {
-			has_ncx = entry.m_id;
-		}
-	}
-
-	// handle spine
-	// The ncx_id had been handled by MainWindow::GenerateNCXGuideFromNav(),so we don't need to handle it again.
-	if (p.m_spineattr.m_atts.contains("page-progression-direction")) {
-		p.m_spineattr.m_atts.remove("page-progression-direction");
-	}
-	// handle spine itemref
-	i = -1;
-	foreach(SpineEntry entry, p.m_spine) {
-		++i;
-		if (entry.m_atts.contains("properties")) {
-			entry.m_atts.remove("properties");
-			p.m_spine.replace(i, entry);
-		}
-	}
-	// handle guide
-	// The guide element had been handled by MainWindow::GenerateNCXGuideFromNav(),so we don't need to handle it again.
-
-	OPFResource * opf = m_Book->GetOPF();
-	opf->SetEpubVersion("2.0");
-	QString new_text = p.convert_to_xml();
-	//opf->p.parse(new_text);
-	opf->SetText(new_text);
 }
 void EpubVersionConv::build_toc() {
 	// The toc.ncx file had been generated by MainWindow::GenerateNCXGuideFromNav(), so we don't need to create it again.
@@ -972,21 +563,6 @@ EpubVersionConv::OpenTagInfo EpubVersionConv::parseAttribute(QString tagstring) 
 	}
 	return taginfo;
 }
-QString EpubVersionConv::getDatetime(bool is_epub3) {
-
-	QString datetime;
-	QDateTime local(QDateTime::currentDateTime());
-	local.setTimeSpec(Qt::UTC);
-	if (is_epub3) {
-		datetime = local.toString(Qt::ISODate);
-	}
-	else {
-		datetime = local.toString("yyyy-MM-dd");
-	}
-	
-	return datetime;
-}
-
 QString EpubVersionConv::valid_id(QString candidate) {
 	QString new_id = candidate;
 	while (all_ids.contains(new_id)) {
@@ -1030,9 +606,6 @@ QString EpubVersionConv::convert_named_entities(QString text) {
 
 /* following are some initial datas */
 void EpubVersionConv::init_members() {
-
-	_epub3_allowed_dctypes << "dictionary" << "index" << "distributable-object" << "edupub"
-		<< "preview" << "teacher-edition" << "teacher-guide" << "widget";
 
 	_guide_epubtype_map = QHash<QString, QString>{
 		{ "acknowledgements", "acknowledgments" },

@@ -836,9 +836,11 @@ void MainWindow::Epub3ToEpub2() {
         return;
     }
     if (!StandardizeEpub()) return;
-    GenerateNCXGuideFromNav();
-    EpubVersionConv* evc = new EpubVersionConv(m_Book);
-    evc->convert_to_epub2();
+    if (!m_Book->GetNCX()) {
+        GenerateNCXFromNavInternal(false);
+    }
+    EpubVersionConv evc(m_Book);
+    evc.convert_to_epub2();
     m_TableOfContents->SetBook(m_Book); // set the TOCModel's m_EpubVersion to 2.0
     ResourcesAddedOrDeletedOrMoved(); // Change the main window's title to show 2.0 version
     m_BookBrowser->Refresh();
@@ -854,9 +856,8 @@ void MainWindow::Epub2ToEpub3() {
         return;
     }
     if (!StandardizeEpub()) return;
-    EpubVersionConv* evc = new EpubVersionConv(m_Book);
-    evc->convert_to_epub3();
-    RemoveNCXGuideFromEpub3();
+    EpubVersionConv evc(m_Book);
+    evc.convert_to_epub3();
     m_TableOfContents->SetBook(m_Book); // set the TOCModel's m_EpubVersion to 3.0
     ResourcesAddedOrDeletedOrMoved(); // Change the main window's title to show 3.0 version
     m_BookBrowser->Refresh();
@@ -2872,6 +2873,12 @@ bool MainWindow::RemoveNCXGuideFromEpub3()
 
 bool MainWindow::GenerateNCXGuideFromNav()
 {
+    return GenerateNCXFromNavInternal(true);
+}
+
+
+bool MainWindow::GenerateNCXFromNavInternal(bool update_guide)
+{
     QString version = m_Book->GetConstOPF()->GetEpubVersion();
     if (!version.startsWith('3')) {
         ShowMessageOnStatusBar(tr("Not Available for epub2."));
@@ -2937,26 +2944,28 @@ bool MainWindow::GenerateNCXGuideFromNav()
     ncx_resource->SetText(ncxdata);
     ncx_resource->SaveToDisk();
 
-    // now create the opf guide from the nav
-    // start by clearing whatever old info is in the guide now
-    m_Book->GetOPF()->ClearSemanticCodesInGuide();
+    if (update_guide) {
+        // now create the opf guide from the nav
+        // start by clearing whatever old info is in the guide now
+        m_Book->GetOPF()->ClearSemanticCodesInGuide();
 
-    // collect all of the current nav landmark codes
-    NavProcessor navproc(nav_resource);
-    QHash<QString, QString> nav_landmark_codes = navproc.GetLandmarkCodeForPaths();
+        // collect all of the current nav landmark codes
+        NavProcessor navproc(nav_resource);
+        QHash<QString, QString> nav_landmark_codes = navproc.GetLandmarkCodeForPaths();
 
-    // Walk through all html resources and if they have a landmark code
-    // lookup its equivalent in the guide and set it if it exists
-    QList<Resource *> html_resources = GetAllHTMLResources();
-    foreach(Resource * resource, html_resources) {
-        HTMLResource *html_resource = qobject_cast<HTMLResource *>(resource);
-        if (html_resource) {
-            QString respath = resource->GetRelativePath();
-            if (nav_landmark_codes.contains(respath)) {
-                QString landmark_code = nav_landmark_codes[respath];
-                QString guide_code =  Landmarks::instance()->GuideLandMapping(landmark_code);
-                if (!guide_code.isEmpty()) {
-                    m_Book->GetOPF()->AddGuideSemanticCode(html_resource, guide_code, false);
+        // Walk through all html resources and if they have a landmark code
+        // lookup its equivalent in the guide and set it if it exists
+        QList<Resource *> html_resources = GetAllHTMLResources();
+        foreach(Resource * resource, html_resources) {
+            HTMLResource *html_resource = qobject_cast<HTMLResource *>(resource);
+            if (html_resource) {
+                QString respath = resource->GetRelativePath();
+                if (nav_landmark_codes.contains(respath)) {
+                    QString landmark_code = nav_landmark_codes[respath];
+                    QString guide_code =  Landmarks::instance()->GuideLandMapping(landmark_code);
+                    if (!guide_code.isEmpty()) {
+                        m_Book->GetOPF()->AddGuideSemanticCode(html_resource, guide_code, false);
+                    }
                 }
             }
         }

@@ -1,9 +1,9 @@
-name: Build Sigil 1.9.30.X5E
+name: Build Sigil 1.9.30.X5F
 
 "on":
   push:
     branches: [main]
-    tags: ["v1.9.30.X5E"]
+    tags: ["v1.9.30.X5F"]
   pull_request:
   workflow_dispatch:
 
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  SIGIL_VERSION: 1.9.30.X5E
+  SIGIL_VERSION: 1.9.30.X5F
 
 concurrency:
   group: build-${{ github.workflow }}-${{ github.ref }}
@@ -107,12 +107,12 @@ jobs:
         run: |
           $iss = "build\Sigil_configured.iss"
           $content = Get-Content $iss -Raw
-          if ($content -notmatch '(?m)^VersionInfoVersion=1\.9\.30\.X5E\r?$') {
-            throw "Expected X5E VersionInfoVersion was not found"
+          if ($content -notmatch '(?m)^VersionInfoVersion=1\.9\.30\.X5F\r?$') {
+            throw "Expected X5F VersionInfoVersion was not found"
           }
           $content = $content -replace `
-            '(?m)^VersionInfoVersion=1\.9\.30\.X5E\r?$', `
-            'VersionInfoVersion=1.9.30.54'
+            '(?m)^VersionInfoVersion=1\.9\.30\.X5F\r?$', `
+            'VersionInfoVersion=1.9.30.56'
           [IO.File]::WriteAllText(
             (Resolve-Path $iss),
             $content,
@@ -134,8 +134,8 @@ jobs:
       - name: Upload compiled package
         uses: actions/upload-artifact@v6
         with:
-          name: Sigil-1.9.30.X5E-windows-x64
-          path: build/installer/Sigil-1.9.30.X5E-Windows-x64-Setup.exe
+          name: Sigil-1.9.30.X5F-windows-x64
+          path: build/installer/Sigil-1.9.30.X5F-Windows-x64-Setup.exe
           if-no-files-found: error
           retention-days: 14
 
@@ -228,12 +228,12 @@ jobs:
         run: |
           $iss = "build\Sigil_configured.iss"
           $content = Get-Content $iss -Raw
-          if ($content -notmatch '(?m)^VersionInfoVersion=1\.9\.30\.X5E\r?$') {
-            throw "Expected X5E VersionInfoVersion was not found"
+          if ($content -notmatch '(?m)^VersionInfoVersion=1\.9\.30\.X5F\r?$') {
+            throw "Expected X5F VersionInfoVersion was not found"
           }
           $content = $content -replace `
-            '(?m)^VersionInfoVersion=1\.9\.30\.X5E\r?$', `
-            'VersionInfoVersion=1.9.30.54'
+            '(?m)^VersionInfoVersion=1\.9\.30\.X5F\r?$', `
+            'VersionInfoVersion=1.9.30.56'
           [IO.File]::WriteAllText(
             (Resolve-Path $iss),
             $content,
@@ -257,8 +257,8 @@ jobs:
       - name: Upload compiled package
         uses: actions/upload-artifact@v6
         with:
-          name: Sigil-1.9.30.X5E-windows-x86
-          path: build/installer/Sigil-1.9.30.X5E-Windows-x86-Setup.exe
+          name: Sigil-1.9.30.X5F-windows-x86
+          path: build/installer/Sigil-1.9.30.X5F-Windows-x86-Setup.exe
           if-no-files-found: error
           retention-days: 14
 
@@ -351,12 +351,12 @@ jobs:
         run: |
           $iss = "build\Sigil_configured.iss"
           $content = Get-Content $iss -Raw
-          if ($content -notmatch '(?m)^VersionInfoVersion=1\.9\.30\.X5E\r?$') {
-            throw "Expected X5E VersionInfoVersion was not found"
+          if ($content -notmatch '(?m)^VersionInfoVersion=1\.9\.30\.X5F\r?$') {
+            throw "Expected X5F VersionInfoVersion was not found"
           }
           $content = $content -replace `
-            '(?m)^VersionInfoVersion=1\.9\.30\.X5E\r?$', `
-            'VersionInfoVersion=1.9.30.54'
+            '(?m)^VersionInfoVersion=1\.9\.30\.X5F\r?$', `
+            'VersionInfoVersion=1.9.30.56'
           [IO.File]::WriteAllText(
             (Resolve-Path $iss),
             $content,
@@ -378,8 +378,8 @@ jobs:
       - name: Upload compiled package
         uses: actions/upload-artifact@v6
         with:
-          name: Sigil-1.9.30.X5E-windows-x64-legacy
-          path: build/installer/Sigil-1.9.30.X5E-Windows-Legacy-x64-Setup.exe
+          name: Sigil-1.9.30.X5F-windows-x64-legacy
+          path: build/installer/Sigil-1.9.30.X5F-Windows-Legacy-x64-Setup.exe
           if-no-files-found: error
           retention-days: 14
 
@@ -473,12 +473,12 @@ jobs:
         run: |
           $iss = "build\Sigil_configured.iss"
           $content = Get-Content $iss -Raw
-          if ($content -notmatch '(?m)^VersionInfoVersion=1\.9\.30\.X5E\r?$') {
-            throw "Expected X5E VersionInfoVersion was not found"
+          if ($content -notmatch '(?m)^VersionInfoVersion=1\.9\.30\.X5F\r?$') {
+            throw "Expected X5F VersionInfoVersion was not found"
           }
           $content = $content -replace `
-            '(?m)^VersionInfoVersion=1\.9\.30\.X5E\r?$', `
-            'VersionInfoVersion=1.9.30.54'
+            '(?m)^VersionInfoVersion=1\.9\.30\.X5F\r?$', `
+            'VersionInfoVersion=1.9.30.56'
           [IO.File]::WriteAllText(
             (Resolve-Path $iss),
             $content,
@@ -502,8 +502,8 @@ jobs:
       - name: Upload compiled package
         uses: actions/upload-artifact@v6
         with:
-          name: Sigil-1.9.30.X5E-windows-x86-legacy
-          path: build/installer/Sigil-1.9.30.X5E-Windows-Legacy-x86-Setup.exe
+          name: Sigil-1.9.30.X5F-windows-x86-legacy
+          path: build/installer/Sigil-1.9.30.X5F-Windows-Legacy-x86-Setup.exe
           if-no-files-found: error
           retention-days: 14
 
@@ -585,8 +585,8 @@ jobs:
       - name: Upload compiled package
         uses: actions/upload-artifact@v6
         with:
-          name: Sigil-1.9.30.X5E-macos-x86_64
-          path: Sigil-1.9.30.X5E-macos-x86_64.dmg
+          name: Sigil-1.9.30.X5F-macos-x86_64
+          path: Sigil-1.9.30.X5F-macos-x86_64.dmg
           if-no-files-found: error
           retention-days: 14
 
@@ -670,8 +670,8 @@ jobs:
       - name: Upload compiled package
         uses: actions/upload-artifact@v6
         with:
-          name: Sigil-1.9.30.X5E-macos-arm64
-          path: Sigil-1.9.30.X5E-macos-arm64.dmg
+          name: Sigil-1.9.30.X5F-macos-arm64
+          path: Sigil-1.9.30.X5F-macos-arm64.dmg
           if-no-files-found: error
           retention-days: 14
 
@@ -767,8 +767,8 @@ jobs:
       - name: Upload compiled package
         uses: actions/upload-artifact@v6
         with:
-          name: Sigil-1.9.30.X5E-linux-x86_64
-          path: Sigil-1.9.30.X5E-linux-x86_64.AppImage
+          name: Sigil-1.9.30.X5F-linux-x86_64
+          path: Sigil-1.9.30.X5F-linux-x86_64.AppImage
           if-no-files-found: error
           retention-days: 14
 

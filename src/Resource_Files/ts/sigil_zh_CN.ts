@@ -3424,26 +3424,20 @@ Valid only when searching HTML files.</source>
         <source>No reliable font data</source>
         <translation>没有可靠的字体数据</translation>
     </message>
-    <message>
-        <location filename="../../Widgets/FontView.cpp" line="136"/>
-        <source>abcdefghijklmnopqrstuvwxyz</source>
-        <translation>abcdefghijklmnopqrstuvwxyz</translation>
-    </message>
-    <message>
-        <location filename="../../Widgets/FontView.cpp" line="137"/>
-        <source>ABCDEFGHIJKLMNOPQRSTUVWXYZ</source>
-        <translation>ABCDEFGHIJKLMNOPQRSTUVWXYZ</translation>
-    </message>
-    <message>
-        <location filename="../../Widgets/FontView.cpp" line="138"/>
-        <source>0123456789.:,;(*!?&apos;\/&quot;)$%^&amp;-+@=_-~&gt;&lt;</source>
-        <translation>0123456789.:,;(*!?&apos;\/&quot;)$%^&amp;-+@=_-~&gt;&lt;</translation>
-    </message>
-    <message>
-        <location filename="../../Widgets/FontView.cpp" line="139"/>
-        <source>The quick brown fox jumps over the lazy dog</source>
-        <translation>The quick brown fox jumps over the lazy dog</translation>
-    </message>
+    <message><source>Preview language</source><translation>预览语言</translation></message>
+    <message><source>Auto: %1</source><translation>自动：%1</translation></message>
+    <message><source>Simplified Chinese</source><translation>简体中文</translation></message>
+    <message><source>Traditional Chinese</source><translation>繁體中文</translation></message>
+    <message><source>Chinese (Simplified/Traditional)</source><translation>中文（简繁）</translation></message>
+    <message><source>Japanese</source><translation>日本語</translation></message>
+    <message><source>English</source><translation>English</translation></message>
+    <message><source>Generic</source><translation>通用</translation></message>
+    <message><source>Coverage: 0 / 0</source><translation>覆盖率：0 / 0</translation></message>
+    <message><source>Coverage: %1 / %2 (%3%)</source><translation>覆盖率：%1 / %2（%3%）</translation></message>
+    <message><source>No missing glyphs</source><translation>没有缺字</translation></message>
+    <message><source>Missing: %1</source><translation>缺失：%1</translation></message>
+    <message><source>Not present in this font</source><translation>此字体不含该字符</translation></message>
+    <message><source>%1 glyphs</source><translation>%1 个字形</translation></message>
 </context>
 <context>
     <name>GeneralSettingsWidget</name>
